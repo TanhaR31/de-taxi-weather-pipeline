@@ -25,3 +25,7 @@ CURATED_DIR = DATA_DIR / "curated"
 MAX_TRIP_DISTANCE_MILES = 100
 TEMP_MIN_C = -50
 TEMP_MAX_C = 50
+
+RAINY_THRESHOLD_MM = 1.0  # a day counts as rainy at or above this precipitations
+CANDIDATE_DIR = DATA_DIR / "candidate"  # curated result before it passes validation
+MAX_REJECT_SHARE = 0.05  # warn if more than 5% of taxi rows are rejected in staging

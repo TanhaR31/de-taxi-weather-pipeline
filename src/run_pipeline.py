@@ -1,0 +1,58 @@
+"""Runs the whole pipeline in order. Stops at the first failure.
+
+Usage:
+    python src/run_pipeline.py                 # download + process
+    python src/run_pipeline.py --skip-ingest   # reuse the raw files already on disk
+"""
+import argparse
+import sys
+import time
+
+import ingest
+import transform
+import validate
+from common import get_logger, get_spark
+
+log = get_logger("pipeline")
+
+
+def step(name, fn):
+    start = time.time()
+    log.info("START %s", name)
+    try:
+        fn()
+    except Exception:
+        log.exception("FAILED %s", name)
+        raise
+    log.info("DONE %s (%.1fs)", name, time.time() - start)
+
+
+def main():
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--skip-ingest", action="store_true", help="do not download, use existing raw files")
+    args = parser.parse_args()
+
+    spark = None
+    try:
+        if args.skip_ingest:
+            log.info("SKIP ingest (using existing raw files)")
+        else:
+            step("ingest", ingest.main)
+        spark = get_spark("pipeline")
+        step("stage taxi", lambda: transform.stage_taxi(spark))
+        step("stage weather", lambda: transform.stage_weather(spark))
+        step("validate staged", lambda: validate.validate_staged(spark))
+        step("build curated", lambda: transform.build_curated(spark))
+        step("validate curated", lambda: validate.validate_curated(spark))
+        step("publish", lambda: transform.publish_curated(spark))
+    except Exception:
+        log.error("PIPELINE FAILED - the curated table was not updated")
+        sys.exit(1)
+    finally:
+        if spark is not None:
+            spark.stop()
+    log.info("PIPELINE SUCCEEDED")
+
+
+if __name__ == "__main__":
+    main()

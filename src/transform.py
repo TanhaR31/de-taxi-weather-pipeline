@@ -58,8 +58,8 @@ def stage_weather(spark):
         "temperature_2m_mean", "precipitation_sum",
     ).select(
         F.to_date("date_str").alias("date"),
-        F.col("temperature_2m_mean").getItem(F.col("i")).cast("double").alias("temperature_c"),
-        F.col("precipitation_sum").getItem(F.col("i")).cast("double").alias("precipitation_mm"),
+        F.col("temperature_2m_mean")[F.col("i")].cast("double").alias("temperature_c"),
+        F.col("precipitation_sum")[F.col("i")].cast("double").alias("precipitation_mm"),
     )
     reason = (
         F.when(F.col("date").isNull(), "missing_date")
@@ -70,13 +70,40 @@ def stage_weather(spark):
     write_split(rows.withColumn("reject_reason", reason).cache(), "weather_daily")
 
 
-def main():
-    spark = get_spark("stage")
-    stage_taxi(spark)
-    stage_weather(spark)
-    log.info("STAGE OK")
-    spark.stop()
+def build_curated(spark):
+    """Aggregate taxi trips per day and join the daily weather."""
+    taxi = spark.read.parquet(p(config.STAGED_DIR / "taxi_trips"))
+    weather = spark.read.parquet(p(config.STAGED_DIR / "weather_daily")).withColumnRenamed("date", "weather_date")
+
+    daily = taxi.groupBy("pickup_date").agg(
+        F.count("*").alias("trip_count"),
+        F.round(F.avg("trip_distance"), 2).alias("avg_trip_distance_miles"),
+    )
+
+    # LEFT join: a taxi day without weather stays visible (with NULLs) so validation can catch it
+    curated = (
+        daily.join(weather, daily["pickup_date"] == weather["weather_date"], "left")
+        .select(
+            F.col("pickup_date").alias("date"),
+            "trip_count",
+            "avg_trip_distance_miles",
+            "temperature_c",
+            "precipitation_mm",
+            (F.col("precipitation_mm") >= config.RAINY_THRESHOLD_MM).alias("is_rainy"),
+        )
+        .orderBy("date")
+    )
+
+    curated.write.mode("overwrite").parquet(p(config.CANDIDATE_DIR / "daily_taxi_weather"))
+    n = curated.count()
+    no_weather = curated.filter(F.col("precipitation_mm").isNull()).count()
+    log.info("CURATED CANDIDATE: %d days written, %d without weather", n, no_weather)
+    curated.show(5, truncate=False)
 
 
-if __name__ == "__main__":
-    main()
+def publish_curated(spark):
+    """Copy the validated candidate into the curated layer (overwrite = safe to rerun)."""
+    df = spark.read.parquet(p(config.CANDIDATE_DIR / "daily_taxi_weather"))
+    target = config.CURATED_DIR / "daily_taxi_weather"
+    df.write.mode("overwrite").parquet(p(target))
+    log.info("PUBLISHED %d rows to %s", df.count(), target)
