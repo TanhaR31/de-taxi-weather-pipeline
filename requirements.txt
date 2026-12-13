@@ -1,0 +1,5 @@
+pyspark==3.5.1
+requests
+azure-storage-blob
+python-dotenv
+pytest
