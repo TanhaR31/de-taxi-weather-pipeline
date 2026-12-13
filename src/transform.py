@@ -25,28 +25,43 @@ def write_split(df, name):
             log.warning("  rejected %s: %d rows (%s)", name, row["count"], row["reject_reason"])
 
 
-def stage_taxi(spark):
-    raw = spark.read.parquet(p(config.RAW_DIR / "taxi"))
-    df = raw.select(
-        "tpep_pickup_datetime", "tpep_dropoff_datetime",
-        "passenger_count", "trip_distance", "fare_amount", "total_amount",
-    )
+def taxi_reject_reason():
+    """Reject rule for taxi rows. First matching rule wins; NULL means the row is valid."""
     pickup = F.col("tpep_pickup_datetime")
     dropoff = F.col("tpep_dropoff_datetime")
     dist = F.col("trip_distance")
     start = F.lit(config.START_DATE).cast("date")
     end_excl = F.date_add(F.lit(config.END_DATE).cast("date"), 1)
-
-    # first matching rule wins
-    reason = (
+    return (
         F.when(pickup.isNull() | dropoff.isNull() | dist.isNull(), "missing_required_field")
         .when((F.to_date(pickup) < start) | (F.to_date(pickup) >= end_excl), "pickup_outside_period")
         .when(dropoff < pickup, "dropoff_before_pickup")
         .when(dist <= 0, "non_positive_distance")
         .when(dist > config.MAX_TRIP_DISTANCE_MILES, "distance_too_large")
     )
-    df = df.withColumn("pickup_date", F.to_date(pickup)).withColumn("reject_reason", reason).cache()
+
+
+def stage_taxi(spark):
+    raw = spark.read.parquet(p(config.RAW_DIR / "taxi"))
+    df = raw.select(
+        "tpep_pickup_datetime", "tpep_dropoff_datetime",
+        "passenger_count", "trip_distance", "fare_amount", "total_amount",
+    )
+    df = (
+        df.withColumn("pickup_date", F.to_date("tpep_pickup_datetime"))
+        .withColumn("reject_reason", taxi_reject_reason())
+        .cache()
+    )
     write_split(df, "taxi_trips")
+
+
+def weather_reject_reason():
+    return (
+        F.when(F.col("date").isNull(), "missing_date")
+        .when(F.col("temperature_c").isNull() | F.col("precipitation_mm").isNull(), "missing_value")
+        .when(F.col("precipitation_mm") < 0, "negative_precipitation")
+        .when(~F.col("temperature_c").between(config.TEMP_MIN_C, config.TEMP_MAX_C), "temperature_out_of_range")
+    )
 
 
 def stage_weather(spark):
@@ -61,13 +76,7 @@ def stage_weather(spark):
         F.col("temperature_2m_mean")[F.col("i")].cast("double").alias("temperature_c"),
         F.col("precipitation_sum")[F.col("i")].cast("double").alias("precipitation_mm"),
     )
-    reason = (
-        F.when(F.col("date").isNull(), "missing_date")
-        .when(F.col("temperature_c").isNull() | F.col("precipitation_mm").isNull(), "missing_value")
-        .when(F.col("precipitation_mm") < 0, "negative_precipitation")
-        .when(~F.col("temperature_c").between(config.TEMP_MIN_C, config.TEMP_MAX_C), "temperature_out_of_range")
-    )
-    write_split(rows.withColumn("reject_reason", reason).cache(), "weather_daily")
+    write_split(rows.withColumn("reject_reason", weather_reject_reason()).cache(), "weather_daily")
 
 
 def build_curated(spark):
