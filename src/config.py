@@ -20,3 +20,8 @@ DATA_DIR = Path(os.getenv("DATA_DIR", "data"))
 RAW_DIR = DATA_DIR / "raw"
 STAGED_DIR = DATA_DIR / "staged"
 CURATED_DIR = DATA_DIR / "curated"
+
+# Data quality thresholds
+MAX_TRIP_DISTANCE_MILES = 100
+TEMP_MIN_C = -50
+TEMP_MAX_C = 50
