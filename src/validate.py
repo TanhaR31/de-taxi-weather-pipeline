@@ -14,7 +14,7 @@ class ValidationError(Exception):
 
 
 def p(path):
-    return path.resolve().as_posix()
+    return str(path)
 
 
 def check(name, severity, ok, detail=""):

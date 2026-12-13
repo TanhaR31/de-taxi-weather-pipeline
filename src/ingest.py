@@ -1,10 +1,13 @@
-"""Step 1: download both sources into the raw layer, unchanged."""
+"""Step 1: download both sources and save them, unchanged, in the raw layer."""
 import logging
+import tempfile
 import time
+from pathlib import Path
 
 import requests
 
 import config
+import storage
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
 log = logging.getLogger("ingest")
@@ -29,21 +32,19 @@ def fetch(url, params=None, stream=False):
 
 
 def ingest_taxi():
-    target = config.RAW_DIR / "taxi" / "yellow_tripdata_2024-01.parquet"
-    target.parent.mkdir(parents=True, exist_ok=True)
     log.info("Downloading taxi data...")
     resp = fetch(config.TAXI_URL, stream=True)
-    tmp = target.with_suffix(".tmp")
-    with open(tmp, "wb") as f:
-        for chunk in resp.iter_content(chunk_size=1024 * 1024):
-            f.write(chunk)
-    tmp.replace(target)  # same name every run -> rerun overwrites, never duplicates
-    log.info("Taxi data saved: %s (%.1f MB)", target, target.stat().st_size / 1e6)
+    with tempfile.TemporaryDirectory() as tmp:
+        tmp_file = Path(tmp) / "taxi.parquet"
+        with open(tmp_file, "wb") as f:
+            for chunk in resp.iter_content(chunk_size=1024 * 1024):
+                f.write(chunk)
+        size_mb = tmp_file.stat().st_size / 1e6
+        dest = storage.save_raw(tmp_file, "taxi/yellow_tripdata_2024-01.parquet")
+    log.info("Taxi data saved: %s (%.1f MB)", dest, size_mb)
 
 
 def ingest_weather():
-    target = config.RAW_DIR / "weather" / f"open_meteo_{config.START_DATE}_{config.END_DATE}.json"
-    target.parent.mkdir(parents=True, exist_ok=True)
     params = {
         "latitude": config.LATITUDE,
         "longitude": config.LONGITUDE,
@@ -54,8 +55,11 @@ def ingest_weather():
     }
     log.info("Downloading weather data...")
     resp = fetch(config.WEATHER_URL, params=params)
-    target.write_bytes(resp.content)  # saved exactly as received
-    log.info("Weather data saved: %s", target)
+    with tempfile.TemporaryDirectory() as tmp:
+        tmp_file = Path(tmp) / "weather.json"
+        tmp_file.write_bytes(resp.content)  # saved exactly as received
+        dest = storage.save_raw(tmp_file, f"weather/open_meteo_{config.START_DATE}_{config.END_DATE}.json")
+    log.info("Weather data saved: %s", dest)
 
 
 def main():

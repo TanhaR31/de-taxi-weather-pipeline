@@ -2,6 +2,10 @@
 import os
 from pathlib import Path
 
+from dotenv import load_dotenv
+
+load_dotenv()  # reads a local .env file if present (never committed)
+
 # Period to process
 START_DATE = "2024-01-01"
 END_DATE = "2024-01-31"
@@ -15,17 +19,34 @@ LATITUDE = 40.7128
 LONGITUDE = -74.0060
 TIMEZONE = "America/New_York"  # taxi timestamps are NYC local time
 
-# Storage layout (local for now)
-DATA_DIR = Path(os.getenv("DATA_DIR", "data"))
-RAW_DIR = DATA_DIR / "raw"
-STAGED_DIR = DATA_DIR / "staged"
-CURATED_DIR = DATA_DIR / "curated"
-
 # Data quality thresholds
 MAX_TRIP_DISTANCE_MILES = 100
 TEMP_MIN_C = -50
 TEMP_MAX_C = 50
+MAX_REJECT_SHARE = 0.05       # warn if more than 5% of taxi rows are rejected in staging
+RAINY_THRESHOLD_MM = 1.0      # a day counts as rainy at or above this precipitation
 
-RAINY_THRESHOLD_MM = 1.0  # a day counts as rainy at or above this precipitations
-CANDIDATE_DIR = DATA_DIR / "candidate"  # curated result before it passes validation
-MAX_REJECT_SHARE = 0.05  # warn if more than 5% of taxi rows are rejected in staging
+# Storage: a local folder by default, Azure Data Lake Storage Gen2 when AZURE_STORAGE_ACCOUNT is set
+AZURE_ACCOUNT = os.getenv("AZURE_STORAGE_ACCOUNT")
+AZURE_KEY = os.getenv("AZURE_STORAGE_KEY")
+AZURE_CONTAINER = os.getenv("AZURE_STORAGE_CONTAINER", "taxi-weather")
+USE_AZURE = bool(AZURE_ACCOUNT)
+LOCAL_DATA_DIR = Path(os.getenv("DATA_DIR", "data")).resolve()
+
+
+class Loc(str):
+    """A storage location (local folder or abfss:// URI). The '/' operator joins path parts."""
+
+    def __truediv__(self, other):
+        return Loc(f"{self}/{other}")
+
+
+if USE_AZURE:
+    BASE = Loc(f"abfss://{AZURE_CONTAINER}@{AZURE_ACCOUNT}.dfs.core.windows.net")
+else:
+    BASE = Loc(LOCAL_DATA_DIR.as_posix())
+
+RAW_DIR = BASE / "raw"
+STAGED_DIR = BASE / "staged"
+CANDIDATE_DIR = BASE / "candidate"   # curated result before it passes validation
+CURATED_DIR = BASE / "curated"

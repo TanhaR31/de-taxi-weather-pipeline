@@ -8,7 +8,7 @@ log = get_logger("transform")
 
 
 def p(path):
-    return path.resolve().as_posix()
+    return str(path)
 
 
 def write_split(df, name):

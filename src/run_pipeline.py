@@ -21,8 +21,8 @@ def step(name, fn):
     log.info("START %s", name)
     try:
         fn()
-    except Exception:
-        log.exception("FAILED %s", name)
+    except Exception as exc:
+        log.error("FAILED %s: %s", name, exc)
         raise
     log.info("DONE %s (%.1fs)", name, time.time() - start)
 
@@ -46,7 +46,7 @@ def main():
         step("validate curated", lambda: validate.validate_curated(spark))
         step("publish", lambda: transform.publish_curated(spark))
     except Exception:
-        log.error("PIPELINE FAILED - the curated table was not updated")
+        log.exception("PIPELINE FAILED - the curated table was not updated")
         sys.exit(1)
     finally:
         if spark is not None:
