@@ -42,7 +42,7 @@ def taxi_reject_reason():
 
 
 def stage_taxi(spark):
-    raw = spark.read.parquet(p(config.RAW_DIR / "taxi"))
+    raw = spark.read.parquet(p(config.RAW_DIR / config.TAXI_RAW_NAME))
     df = raw.select(
         "tpep_pickup_datetime", "tpep_dropoff_datetime",
         "passenger_count", "trip_distance", "fare_amount", "total_amount",
@@ -64,8 +64,10 @@ def weather_reject_reason():
     )
 
 
-def stage_weather(spark):
-    raw = spark.read.option("multiLine", True).json(p(config.RAW_DIR / "weather"))
+def stage_weather(spark, simulate_bad_day=None):
+    """simulate_bad_day: a date string such as "2024-01-15". For demonstrating the quality checks only:
+    that day's precipitation is replaced with -1.0 in memory (the raw file is not changed)."""
+    raw = spark.read.option("multiLine", True).json(p(config.RAW_DIR / config.WEATHER_RAW_NAME))
     d = raw.select("daily.*")
     # the JSON holds parallel arrays; explode with position to get one row per day
     rows = d.select(
@@ -73,9 +75,16 @@ def stage_weather(spark):
         "temperature_2m_mean", "precipitation_sum",
     ).select(
         F.to_date("date_str").alias("date"),
-        F.col("temperature_2m_mean")[F.col("i")].cast("double").alias("temperature_c"),
+        # "+ 0.0" turns -0.0 (from rounding a small negative value) into 0.0
+        (F.col("temperature_2m_mean")[F.col("i")].cast("double") + F.lit(0.0)).alias("temperature_c"),
         F.col("precipitation_sum")[F.col("i")].cast("double").alias("precipitation_mm"),
     )
+    if simulate_bad_day:
+        log.warning("SIMULATION: setting precipitation on %s to -1.0 to demonstrate the quality checks", simulate_bad_day)
+        rows = rows.withColumn(
+            "precipitation_mm",
+            F.when(F.col("date") == F.lit(simulate_bad_day).cast("date"), F.lit(-1.0)).otherwise(F.col("precipitation_mm")),
+        )
     write_split(rows.withColumn("reject_reason", weather_reject_reason()).cache(), "weather_daily")
 
 

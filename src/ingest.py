@@ -1,5 +1,4 @@
 """Step 1: download both sources and save them, unchanged, in the raw layer."""
-import logging
 import tempfile
 import time
 from pathlib import Path
@@ -8,9 +7,9 @@ import requests
 
 import config
 import storage
+from common import get_logger
 
-logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
-log = logging.getLogger("ingest")
+log = get_logger("ingest")
 
 MAX_RETRIES = 3
 
@@ -40,7 +39,7 @@ def ingest_taxi():
             for chunk in resp.iter_content(chunk_size=1024 * 1024):
                 f.write(chunk)
         size_mb = tmp_file.stat().st_size / 1e6
-        dest = storage.save_raw(tmp_file, "taxi/yellow_tripdata_2024-01.parquet")
+        dest = storage.save_raw(tmp_file, config.TAXI_RAW_NAME)
     log.info("Taxi data saved: %s (%.1f MB)", dest, size_mb)
 
 
@@ -58,7 +57,7 @@ def ingest_weather():
     with tempfile.TemporaryDirectory() as tmp:
         tmp_file = Path(tmp) / "weather.json"
         tmp_file.write_bytes(resp.content)  # saved exactly as received
-        dest = storage.save_raw(tmp_file, f"weather/open_meteo_{config.START_DATE}_{config.END_DATE}.json")
+        dest = storage.save_raw(tmp_file, config.WEATHER_RAW_NAME)
     log.info("Weather data saved: %s", dest)
 
 

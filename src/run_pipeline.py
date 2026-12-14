@@ -2,7 +2,9 @@
 
 Usage:
     python src/run_pipeline.py                 # download + process
-    python src/run_pipeline.py --skip-ingest   # reuse the raw files already on disk
+    python src/run_pipeline.py --skip-ingest   # reuse the raw files already in the raw layer
+    python src/run_pipeline.py --skip-ingest --simulate-bad-day 2024-01-15
+                                               # demo: corrupt one weather day -> checks fail, nothing is published
 """
 import argparse
 import sys
@@ -30,6 +32,8 @@ def step(name, fn):
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--skip-ingest", action="store_true", help="do not download, use existing raw files")
+    parser.add_argument("--simulate-bad-day", metavar="YYYY-MM-DD",
+                        help="demo only: give this day a negative precipitation value to show the checks failing")
     args = parser.parse_args()
 
     spark = None
@@ -40,7 +44,7 @@ def main():
             step("ingest", ingest.main)
         spark = get_spark("pipeline")
         step("stage taxi", lambda: transform.stage_taxi(spark))
-        step("stage weather", lambda: transform.stage_weather(spark))
+        step("stage weather", lambda: transform.stage_weather(spark, args.simulate_bad_day))
         step("validate staged", lambda: validate.validate_staged(spark))
         step("build curated", lambda: transform.build_curated(spark))
         step("validate curated", lambda: validate.validate_curated(spark))

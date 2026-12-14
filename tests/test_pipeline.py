@@ -1,6 +1,11 @@
 """Unit tests for the staging rules and the validation logic, using hand-made rows."""
+import os
 import unittest
 from datetime import date, datetime
+
+# Tests always run on local Spark, never against Azure, even if .env sets an account.
+# (must happen before config is imported; load_dotenv does not override existing variables)
+os.environ["AZURE_STORAGE_ACCOUNT"] = ""
 
 import transform
 import validate
@@ -10,14 +15,24 @@ TAXI_SCHEMA = "tpep_pickup_datetime timestamp, tpep_dropoff_datetime timestamp, 
 WEATHER_SCHEMA = "date date, temperature_c double, precipitation_mm double"
 
 
+SPARK = None
+
+
+def setUpModule():
+    # one Spark session for the whole file: stopping and restarting Spark in the
+    # same process can hang (seen on Windows), and starting it once is faster anyway
+    global SPARK
+    SPARK = get_spark("tests")
+
+
+def tearDownModule():
+    SPARK.stop()
+
+
 class SparkTestCase(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
-        cls.spark = get_spark("tests")
-
-    @classmethod
-    def tearDownClass(cls):
-        cls.spark.stop()
+        cls.spark = SPARK
 
 
 class TaxiRulesTest(SparkTestCase):

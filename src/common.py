@@ -8,6 +8,8 @@ from pyspark.sql import SparkSession
 import config
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
+# the Azure SDK logs every HTTP request and response at INFO level; this keeps only its warnings and errors
+logging.getLogger("azure").setLevel(logging.WARNING)
 
 
 def get_logger(name):
