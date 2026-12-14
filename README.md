@@ -28,20 +28,27 @@ The pipeline ingests a month of NYC taxi trips and the matching daily weather, c
 ## Architecture
 
 ```mermaid
-flowchart LR
-    T[NYC TLC taxi<br/>Parquet] --> I[ingest]
-    W[Open-Meteo<br/>weather JSON] --> I
-    I --> R[(raw/)]
-    R --> S[stage +<br/>reject rules]
-    S --> ST[(staged/<br/>staged/rejected/)]
-    ST --> V1{staged<br/>checks}
-    V1 --> A[aggregate<br/>+ join by date]
-    A --> CA[(candidate/)]
-    CA --> V2{curated<br/>checks}
-    V2 -- pass --> P[publish]
-    V2 -- fail --> X[stop:<br/>curated unchanged]
-    P --> CU[(curated/)]
-    CU --> Q[Spark SQL<br/>query.py]
+flowchart TB
+    subgraph RAW["1 · Ingestion → raw layer"]
+        direction LR
+        T[NYC TLC taxi<br/>Parquet] --> I[ingest]
+        W[Open-Meteo<br/>weather JSON] --> I
+        I --> R[(raw/)]
+    end
+    subgraph STAGED["2 · Processing → staged layer"]
+        direction LR
+        S[stage +<br/>reject rules] --> ST[(staged/<br/>staged/rejected/)]
+        ST --> V1{staged<br/>checks}
+    end
+    subgraph CURATED["3 · Processing → curated layer"]
+        direction LR
+        A[aggregate<br/>+ join by date] --> CA[(candidate/)]
+        CA --> V2{curated<br/>checks}
+        V2 -- pass --> P[publish] --> CU[(curated/)]
+        V2 -- fail --> X[stop:<br/>curated unchanged]
+        CU --> Q[Spark SQL<br/>query.py]
+    end
+    RAW --> STAGED --> CURATED
 ```
 
 Cylinders are folders in the Azure Data Lake Storage Gen2 container `taxi-weather`. Boxes and diamonds are steps run by Python and PySpark (local mode) on one Azure VM, started with `python src/run_pipeline.py`.
