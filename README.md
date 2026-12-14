@@ -29,33 +29,22 @@ The pipeline ingests a month of NYC taxi trips and the matching daily weather, c
 
 ```mermaid
 flowchart LR
-    subgraph Sources
-        T[NYC TLC<br/>taxi Parquet]
-        W[Open-Meteo API<br/>weather JSON]
-    end
-    subgraph VM["Azure VM (Ubuntu): Python + PySpark (local mode)"]
-        I[ingest.py]
-        S[transform.py<br/>stage]
-        V1[validate.py<br/>staged checks]
-        C[transform.py<br/>aggregate + join]
-        V2[validate.py<br/>curated checks]
-        P[publish]
-        Q[query.py<br/>Spark SQL]
-    end
-    subgraph ADLS["Azure Data Lake Storage Gen2: container taxi-weather"]
-        R[(raw/)]
-        ST[(staged/<br/>staged/rejected/)]
-        CA[(candidate/)]
-        CU[(curated/)]
-    end
-    T --> I
-    W --> I
-    I --> R
-    R --> S --> ST
-    ST --> V1 --> C --> CA
-    CA --> V2 --> P --> CU
-    CU --> Q
+    T[NYC TLC taxi<br/>Parquet] --> I[ingest]
+    W[Open-Meteo<br/>weather JSON] --> I
+    I --> R[(raw/)]
+    R --> S[stage +<br/>reject rules]
+    S --> ST[(staged/<br/>staged/rejected/)]
+    ST --> V1{staged<br/>checks}
+    V1 --> A[aggregate<br/>+ join by date]
+    A --> CA[(candidate/)]
+    CA --> V2{curated<br/>checks}
+    V2 -- pass --> P[publish]
+    V2 -- fail --> X[stop:<br/>curated unchanged]
+    P --> CU[(curated/)]
+    CU --> Q[Spark SQL<br/>query.py]
 ```
+
+Cylinders are folders in the Azure Data Lake Storage Gen2 container `taxi-weather`. Boxes and diamonds are steps run by Python and PySpark (local mode) on one Azure VM, started with `python src/run_pipeline.py`.
 
 | Layer | Location | Contents |
 |---|---|---|
