@@ -148,7 +148,29 @@ python src/run_pipeline.py --skip-ingest --simulate-bad-day 2024-01-15
 
 This gives 2024-01-15 a precipitation of −1.0 in memory (the raw file is not changed). Staging rejects that day, the curated check `every taxi day has weather` fails, and the run ends with `PIPELINE FAILED - the curated table was not updated` and exit code 1. The published table keeps its previous contents.
 
-**Running locally without Azure:** leave `AZURE_STORAGE_ACCOUNT` empty. All layers are then written under `data/`. This needs Java 17 and Python 3.11 or newer.
+## Running locally (without Azure)
+
+Leave `AZURE_STORAGE_ACCOUNT` empty (or rename `.env`), and all layers are written under `data/` instead. The same commands as above work.
+
+**Requirements:** Java 17 and Python 3.11 or 3.12. The project was tested with Python 3.11 on Windows and 3.12 on the Ubuntu VM. Python 3.13 did not work with PySpark 3.5 on Windows.
+
+**Extra steps on Windows.** Spark needs Hadoop's Windows helper files to read and write local files:
+
+1. Install Java 17 (for example Eclipse Temurin) and make sure `JAVA_HOME` is set. `java -version` should print version 17.
+2. Download `winutils.exe` and `hadoop.dll` for Hadoop 3.3.x and put them in `C:\hadoop\bin`. PySpark 3.5.1 uses Hadoop 3.3.4, and the 3.3.5 build of these files works with it.
+3. Set the environment variables, then open a new terminal:
+   ```powershell
+   [Environment]::SetEnvironmentVariable("HADOOP_HOME", "C:\hadoop", "User")
+   $userPath = [Environment]::GetEnvironmentVariable("Path", "User")
+   [Environment]::SetEnvironmentVariable("Path", "$userPath;C:\hadoop\bin", "User")
+   ```
+4. Install the **Microsoft Visual C++ 2010 SP1 Redistributable (x64)**, which `hadoop.dll` depends on. The newer 2015–2022 redistributable is not enough.
+5. Create the virtual environment with Python 3.11 and activate it in every new terminal:
+   ```powershell
+   py -3.11 -m venv .venv
+   .\.venv\Scripts\Activate.ps1
+   pip install -r requirements.txt
+   ```
 
 ## Stopping and deleting the cloud resources
 
@@ -183,5 +205,7 @@ docs/data_product.md     description of the curated dataset
 | VM creation ends in *Failed* with "Allocation failed … insufficient capacity" | Azure had no free capacity for that size in the chosen zone. Delete the failed VM, then create it again with **Availability options: No infrastructure redundancy required**, or choose another size or region. |
 | Spark can't read or write `abfss://` paths | The storage account needs **Hierarchical namespace enabled** (ADLS Gen2), and the container must already exist. |
 | Errors about authentication against the storage account | The key in `.env` is wrong or was rotated. Copy the current key from Access keys. |
+| Windows: `UnsatisfiedLinkError … NativeIO$Windows.access0` when Spark reads or writes files | `winutils.exe` and `hadoop.dll` are missing, `HADOOP_HOME` isn't set, or `hadoop.dll` can't load because the Visual C++ 2010 SP1 Redistributable (x64) is missing. See *Running locally*. |
+| `ModuleNotFoundError: No module named 'pyspark'` | The virtual environment isn't active in this terminal. Run `.\.venv\Scripts\Activate.ps1` (Windows) or `source .venv/bin/activate` (Linux). |
 | Tests hang on Windows with repeated `BlockManagerMasterEndpoint` errors | Restarting Spark inside one process can hang on Windows. The tests therefore use one Spark session for the whole file and ignore the Azure settings. |
 | `ERROR: The process "…" not found` after Spark finishes on Windows | Harmless. Spark tries to end its Java process, which has already exited. |
