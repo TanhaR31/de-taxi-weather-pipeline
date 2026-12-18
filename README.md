@@ -136,6 +136,7 @@ python src/run_pipeline.py --skip-ingest    # process the raw files already in s
 python src/query.py                         # run sql/example_query.sql against the curated table
 python src/query.py "SELECT * FROM daily_taxi_weather ORDER BY date LIMIT 5"
 pytest -q                                   # unit tests (always run locally, never against Azure)
+python src/run_pipeline.py --skip-ingest --keep-ui   # keep Spark open at the end to inspect the Spark UI on port 4040
 ```
 
 A successful run ends with `PIPELINE SUCCEEDED`. Each step logs `START` and `DONE` with its duration, every quality check logs `CHECK PASS` or `CHECK FAIL`, and the staging steps log how many rows were rejected and why.

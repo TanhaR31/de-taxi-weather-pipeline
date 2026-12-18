@@ -5,6 +5,8 @@ Usage:
     python src/run_pipeline.py --skip-ingest   # reuse the raw files already in the raw layer
     python src/run_pipeline.py --skip-ingest --simulate-bad-day 2024-01-15
                                                # demo: corrupt one weather day -> checks fail, nothing is published
+    python src/run_pipeline.py --skip-ingest --keep-ui
+                                               # keep Spark running at the end to look at the Spark UI (port 4040)
 """
 import argparse
 import sys
@@ -34,6 +36,8 @@ def main():
     parser.add_argument("--skip-ingest", action="store_true", help="do not download, use existing raw files")
     parser.add_argument("--simulate-bad-day", metavar="YYYY-MM-DD",
                         help="demo only: give this day a negative precipitation value to show the checks failing")
+    parser.add_argument("--keep-ui", action="store_true",
+                        help="keep Spark running at the end so the Spark UI (http://localhost:4040) can be inspected")
     args = parser.parse_args()
 
     spark = None
@@ -54,6 +58,8 @@ def main():
         sys.exit(1)
     finally:
         if spark is not None:
+            if args.keep_ui:
+                input("Spark UI is open at http://localhost:4040 - press Enter to stop Spark... ")
             spark.stop()
     log.info("PIPELINE SUCCEEDED")
 
